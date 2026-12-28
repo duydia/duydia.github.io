@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *' # mỗi 6 tiếng: coi kênh YouTube có video mới không
 permissions:
   contents: read
   pages: write
@@ -13,6 +15,7 @@ concurrency:
 jobs:
   dang:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -25,8 +28,21 @@ jobs:
           mkdir -p /tmp/trang
           tar -xzf /tmp/trang.tgz -C /tmp/trang
           test -f /tmp/trang/index.html && test -f /tmp/trang/tu-ne/index.html
+      - id: video
+        name: Lấy video mới từ YouTube
+        timeout-minutes: 8
+        continue-on-error: true
+        run: |
+          f=/tmp/trang/video/danh-sach.js
+          cp "$f" /tmp/goc.js
+          curl -fsS -m 30 "https://duydia.com/video/danh-sach.js?$GITHUB_RUN_ID" -o /tmp/dang-chay.js || cp "$f" /tmp/dang-chay.js
+          python3 .github/cap-nhat-video.py "$f" /tmp/dang-chay.js || cp /tmp/goc.js "$f"
+          # chạy theo giờ mà không có gì mới thì khỏi đăng lại
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && cmp -s "$f" /tmp/dang-chay.js; then echo "bo=1" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/upload-pages-artifact@v3
+        if: steps.video.outputs.bo != '1'
         with:
           path: /tmp/trang
       - id: deploy
+        if: steps.video.outputs.bo != '1'
         uses: actions/deploy-pages@v4
